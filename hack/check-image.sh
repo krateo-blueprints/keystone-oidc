@@ -47,6 +47,8 @@ use_stderr = true
 connection = sqlite:////tmp/keystone.db
 [fernet_tokens]
 key_repository = /tmp/fernet-keys
+[fernet_receipts]
+key_repository = /tmp/fernet-keys
 [credential]
 key_repository = /tmp/credential-keys
 [auth]
