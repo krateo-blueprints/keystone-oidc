@@ -2,14 +2,15 @@
 #
 # Stock Keystone cannot speak OIDC. Federating a child Krateo's Keycloak into
 # OpenStack requires Apache's mod_auth_openidc, which upstream Keystone images do
-# not ship. This image is that base plus exactly one apt layer.
+# not ship. This image is that base plus the apt package with the module, and one
+# newer Python package (PYJWT below).
 #
 # BASE. quay.io/airshipit/keystone is the OpenStack LOCI build published by the
 # Airship project. Pinned by tag *and* digest: the tag is rebuilt periodically
 # upstream, so tag alone would silently change what we ship.
 #
-#   PROJECT      keystone            PROJECT_REF  stable/2026.1
-#   base OS      Ubuntu 24.04 noble
+#   PROJECT      keystone            PROJECT_REF  stable/2026.2
+#   base OS      Ubuntu 26.04 resolute, Python 3.14
 #
 # SERIES. The base must be the same OpenStack series as the Keystone the blueprint
 # runs everywhere else (quay.io/airshipit/keystone:<series> for db-sync, bootstrap,
@@ -28,7 +29,7 @@
 # digest comparison — 7 of the original's 8 layers match this base exactly, and
 # the base contributes no layer the original lacked. The 8th is the RUN here.
 
-FROM quay.io/airshipit/keystone:2026.1-ubuntu_noble@sha256:3071781eaa875a12a3e01334f2f58317b99ec3b792e704abecbc0a969cedc9e7
+FROM quay.io/airshipit/keystone:2026.2-ubuntu_resolute-20261228@sha256:9df31d7a44d20cd058607fe9c6b907c751de391b61727200720f8cc72b6ef5eb
 
 USER root
 
@@ -36,6 +37,25 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libapache2-mod-auth-openidc \
  && rm -rf /var/lib/apt/lists/*
 
+# PYJWT. The base has PyJWT 2.13.0, which CVE-2026-102268 affects; 2.14.0 has the
+# fix. Keystone 2026.2 asks for PyJWT>=1.6.1. The base's virtual environment has
+# no pip, so a temporary one installs the wheel into it, by hash and without
+# dependencies. `pip check` must say the same before and after. Remove this step
+# when the base carries 2.14.0 or newer.
+RUN set -eu; \
+    py=/var/lib/openstack/bin/python3; \
+    /usr/bin/python3 -m venv /tmp/pip; \
+    /tmp/pip/bin/pip --python "$py" check > /tmp/before || true; \
+    echo 'PyJWT==2.14.0 --hash=sha256:ad0cef71c756a56e74863c2919cf0985f72decbcfcb550ee2f422e7c62b5eedc' > /tmp/pyjwt.txt; \
+    /tmp/pip/bin/pip --python "$py" install --no-cache-dir --no-compile --no-deps --only-binary :all: --require-hashes -r /tmp/pyjwt.txt; \
+    /tmp/pip/bin/pip --python "$py" check > /tmp/after || true; \
+    cat /tmp/after; \
+    cmp /tmp/before /tmp/after; \
+    sed -i 's/^pyjwt==.*/pyjwt==2.14.0/I' /etc/image_info/pip.txt; \
+    find /var/lib/openstack -name __pycache__ -prune -exec rm -rf {} +; \
+    rm -rf /tmp/pip /tmp/before /tmp/after /tmp/pyjwt.txt
+
 # Deliberately left as root. The recovered image's OCI config records User=root,
 # and Apache needs it to bind :80. Do not "improve" this to the 42424 openstack
-# user — that changes runtime identity from the image this replaces.
+# user — that changes runtime identity from the image this replaces. (The openstack
+# blueprint's keystone chart runs it as 42424 itself, on port 5000.)
