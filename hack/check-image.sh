@@ -45,6 +45,10 @@ cat > "$d/keystone.conf" <<'C'
 use_stderr = true
 [database]
 connection = sqlite:////tmp/keystone.db
+[fernet_tokens]
+key_repository = /tmp/fernet-keys
+[credential]
+key_repository = /tmp/credential-keys
 [auth]
 methods = password,token,openid
 [openid]
@@ -102,12 +106,13 @@ docker run -d --name "$name" --network none --read-only --user 42424:42424 --sec
   -v "$d/keystone.conf:/etc/keystone/keystone.conf:ro" -v "$d/wsgi.py:/var/www/cgi-bin/keystone/wsgi.py:ro" \
   -v "$d/ports.conf:/etc/apache2/ports.conf:ro" -v "$d/wsgi-keystone.conf:/etc/apache2/conf-enabled/wsgi-keystone.conf:ro" \
   -v "$d/oidc.conf:/etc/apache2/conf-enabled/oidc-secrets.conf:ro" \
-  --entrypoint /bin/bash "$image" -c 'set -e; a2enmod auth_openidc; source /etc/apache2/envvars; exec apache2 -DFOREGROUND' >/dev/null
-logs() { docker logs "$name" 2>&1 | tail -n 60; }
+  --entrypoint /bin/bash "$image" -c 'set -e; keystone-manage fernet_setup; keystone-manage credential_setup; a2enmod auth_openidc; source /etc/apache2/envvars; exec apache2 -DFOREGROUND' >/dev/null
+# The start of the log: a WSGI script that failed once fails differently on every later request.
+logs() { docker logs "$name" 2>&1 | head -n 90; }
 code=
 for _ in $(seq 45); do
   code=$(docker exec "$name" curl -s -o /tmp/v3 -w '%{http_code}' http://localhost:5000/v3 || true)
-  [ "$code" = 200 ] && break
+  case "$code" in 200|5??) break ;; esac
   [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || { logs; fail "Apache stopped"; }
   sleep 2
 done
