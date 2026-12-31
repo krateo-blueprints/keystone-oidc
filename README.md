@@ -3,7 +3,8 @@
 OpenStack Keystone with Apache's `mod_auth_openidc`, one contract tag per OpenStack series:
 
 ```
-ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble   # current: Keystone 29.x, mod_auth_openidc 2.4.15
+ghcr.io/krateo-blueprints/keystone-oidc:2026.2-ubuntu_resolute   # Keystone 30.x, mod_auth_openidc 2.4.18, PyJWT 2.14.0
+ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble   # previous: Keystone 29.x, mod_auth_openidc 2.4.15, no longer rebuilt
 ghcr.io/krateo-blueprints/keystone-oidc:2025.1-ubuntu_jammy   # previous: Keystone 27.x, mod_auth_openidc 2.4.11, no longer rebuilt
 ```
 
@@ -14,7 +15,8 @@ migrated.
 
 Stock Keystone cannot speak OIDC. Federating a child Krateo's Keycloak into
 OpenStack needs `mod_auth_openidc`, which upstream Keystone images do not ship.
-This image is a public LOCI base plus exactly one apt layer — nothing else.
+This image is a public LOCI base plus the apt package with the module, and PyJWT 2.14.0
+in place of the base's 2.13.0 (CVE-2026-102268) — nothing else.
 
 Consumed by `krateo-blueprints/child-sso-federation` (`keystoneImage`) and, through
 it, by `krateo-selfservice-blueprint` when provisioning an SSO-federated child.
@@ -56,22 +58,26 @@ needs it to bind `:80`.
 
 ## Releasing
 
-Push a bare-semver git tag. CI builds `linux/amd64` (the only architecture the base
-publishes) and pushes:
+Push a bare-semver git tag on `main`. CI builds `linux/amd64` (the only architecture the
+base publishes), checks and scans the image, and only then pushes:
 
 | tag | meaning |
 |---|---|
-| `<series>-ubuntu_<distro>`, e.g. `2026.1-ubuntu_noble` | the contract tag blueprints pin |
-| `<series>-ubuntu_<distro>-<version>` | immutable per-release tag for pinning or rollback |
+| `<series>-ubuntu_<distro>-<version>`, e.g. `2026.2-ubuntu_resolute-0.3.0` | immutable per-release tag: pin this one |
+| `<series>-ubuntu_<distro>`, e.g. `2026.2-ubuntu_resolute` | the contract tag, pushed only when it does not exist yet |
 
-The contract tag is derived from the Dockerfile's `FROM` line, not written in the
-workflow, so it always names the series inside the image. The build fails when:
-- `FROM` is not a single digest-pinned `quay.io/airshipit/keystone:<series>-ubuntu_<distro>`;
-- `mod_auth_openidc.so` is absent, the one thing this image exists for;
-- the Keystone major version or the OS codename inside the image disagrees with the tag.
+A published tag is never pushed again, so a later release of the same series has only its
+own per-release tag. A pull request that changes the image builds, checks and scans it, and
+publishes nothing.
 
-It warns if the package is not anonymously pullable, since the child's kubelet pulls
-it without credentials.
+The contract tag is derived from the Dockerfile's `FROM` line (`hack/contract-tag.sh`), so it
+always names the series inside the image. Nothing is published when:
+- `FROM` is not a single digest-pinned `quay.io/airshipit/keystone:<series>-ubuntu_<distro>[-YYYYMMDD]`;
+- `hack/check-image.sh` fails: the Keystone major version or the OS inside disagrees with the
+  tag, `mod_auth_openidc.so` is absent, or the image does not start as the openstack
+  blueprint starts it (Apache as user 42424, read-only root) and redirect a sign-in address
+  to the identity provider;
+- `hack/scan-image.sh` finds a CRITICAL vulnerability that a newer package fixes.
 
 ## Upgrading Keystone
 
@@ -79,4 +85,5 @@ Change the base tag and digest together in `FROM`, then release. The OpenStack r
 and the base OS both appear in the tag, so a new series is a new contract tag and a
 coordinated change in the consuming blueprints, not a silent move. A tag already
 published keeps the image it had. For a series the workflow does not yet know, add its
-Keystone major version to the verification step (openstack/releases lists it).
+Keystone major version to `hack/check-image.sh` (openstack/releases lists it), and move
+`COMPARE` in the workflow to the images the new one is compared with.
