@@ -4,7 +4,7 @@ OpenStack Keystone with Apache's `mod_auth_openidc`, one contract tag per OpenSt
 
 ```
 ghcr.io/krateo-blueprints/keystone-oidc:2026.2-ubuntu_resolute   # Keystone 30.x, mod_auth_openidc 2.4.18, PyJWT 2.14.0
-ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble   # previous: Keystone 29.x, mod_auth_openidc 2.4.15, no longer rebuilt
+ghcr.io/krateo-blueprints/keystone-oidc:2026.1-ubuntu_noble-0.2.1   # previous: Keystone 29.x, mod_auth_openidc 2.4.15, security fixes only (branch release/2026.1; the tag without -0.2.1 lacks them)
 ghcr.io/krateo-blueprints/keystone-oidc:2025.1-ubuntu_jammy   # previous: Keystone 27.x, mod_auth_openidc 2.4.11, no longer rebuilt
 ```
 
